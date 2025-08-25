@@ -16,7 +16,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+liked_movies = []
 @app.get("/api/search")
 async def search_movies(query: str = Query(..., min_length=1)):
     url = f"https://api.themoviedb.org/3/search/movie?api_key={TMDB_API_KEY}&query={query}"
@@ -31,3 +31,14 @@ async def search_movies(query: str = Query(..., min_length=1)):
             "poster": poster_url
         })
     return movies
+
+@app.post("/api/liked")
+async def like_movie(movie: dict = Body(...)):
+    # avoid duplicates
+    if not any(m["id"] == movie["id"] for m in liked_movies):
+        liked_movies.append(movie)
+    return {"message": "Movie liked!", "liked": liked_movies}
+
+@app.get("/api/liked")
+async def get_liked_movies():
+    return liked_movies
