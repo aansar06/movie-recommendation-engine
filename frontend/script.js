@@ -21,6 +21,36 @@ async function searchMovies() {
         <div style="margin-bottom: 20px;">
             <h3>${m.title}</h3>
             ${m.poster ? `<img src="${m.poster}" width="150"/>` : ''}
+            <br>
+            <button onclick="likeMovie(${m.id}, '${m.title.replace(/'/g, "\\'")}', '${m.poster || ''}')">Like ❤️</button>
+        </div>
+    `).join('');
+}
+
+async function likeMovie(id, title, poster) {
+    const response = await fetch("http://127.0.0.1:8000/api/like", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id, title, poster})
+    });
+    const data = await response.json();
+    console.log("Liked movies:", data.liked);
+    showLikedMovies(data.liked);
+}
+
+function showLikedMovies(movies) {
+    let likedDiv = document.getElementById("liked");
+    if (!likedDiv) {
+        likedDiv = document.createElement("div");
+        likedDiv.id = "liked";
+        likedDiv.innerHTML = "<h2>Liked Movies</h2>";
+        document.body.appendChild(likedDiv);
+    }
+
+    likedDiv.innerHTML = "<h2>Liked Movies</h2>" + movies.map(m => `
+        <div style="margin-bottom: 10px;">
+            <strong>${m.title}</strong>
+            ${m.poster ? `<img src="${m.poster}" width="100"/>` : ''}
         </div>
     `).join('');
 }
