@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import os, requests
@@ -27,12 +27,13 @@ async def search_movies(query: str = Query(..., min_length=1)):
     for m in data:
         poster_url = TMDB_IMAGE_BASE + m["poster_path"] if m.get("poster_path") else None
         movies.append({
+            "id": m["id"],
             "title": m["title"],
             "poster": poster_url
         })
     return movies
 
-@app.post("/api/liked")
+@app.post("/api/like")
 async def like_movie(movie: dict = Body(...)):
     # avoid duplicates
     if not any(m["id"] == movie["id"] for m in liked_movies):
