@@ -60,23 +60,7 @@ async function toggleLike(id, title, poster, btn) {
     }
 }
 
-// Display liked movies below the search results
-/*function showLikedMovies(movies) {
-    let likedDiv = document.getElementById("liked");
-    if (!likedDiv) {
-        likedDiv = document.createElement("div");
-        likedDiv.id = "liked";
-        likedDiv.innerHTML = "<h2>Liked Movies</h2>";
-        document.body.appendChild(likedDiv);
-    }
 
-    likedDiv.innerHTML = "<h2>Liked Movies</h2>" + movies.map(m => `
-        <div style="margin-bottom: 10px;">
-            <strong>${m.title}</strong>
-            ${m.poster ? `<img src="${m.poster}" width="100"/>` : ''}
-        </div>
-    `).join('');
-}*/
 
 // Update Like buttons if movie is already liked
 async function updateLikeButtons() {
