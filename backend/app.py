@@ -40,6 +40,14 @@ async def like_movie(movie: dict = Body(...)):
         liked_movies.append(movie)
     return {"message": "Movie liked!", "liked": liked_movies}
 
+@app.post("/api/unlike")
+async def unlike_movie(movie: dict = Body(...)):
+    global liked_movies
+    # Remove the movie with the given id from liked_movies
+    liked_movies = [m for m in liked_movies if m["id"] != movie["id"]]
+    return {"message": "Movie unliked!", "liked": liked_movies}
+
+
 @app.get("/api/liked")
 async def get_liked_movies():
     return liked_movies
