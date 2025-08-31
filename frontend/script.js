@@ -1,6 +1,7 @@
 const searchBox = document.getElementById("search-box");
 const searchButton = document.getElementById("search-button");
 
+
 // Search movies from backend
 async function searchMovies() {
     const query = searchBox.value.trim();
@@ -85,9 +86,43 @@ searchBox.addEventListener("keyup", event => {
     if (event.key === "Enter") searchMovies();
 });
 
-// Load liked movies on page load
-/*window.addEventListener("DOMContentLoaded", async () => {
+// Tabs & sections
+const searchTab = document.getElementById("search-tab");
+const likedTab = document.getElementById("liked-tab");
+const searchSection = document.getElementById("search-section");
+const likedSection = document.getElementById("liked-section");
+const likedMoviesDiv = document.getElementById("liked-movies");
+
+// Switch to Search tab
+searchTab.addEventListener("click", () => {
+    searchSection.classList.remove("hidden");
+    likedSection.classList.add("hidden");
+});
+
+// Switch to Liked tab
+likedTab.addEventListener("click", async () => {
+    searchSection.classList.add("hidden");
+    likedSection.classList.remove("hidden");
+    await loadLikedMovies();
+});
+
+// Load liked movies
+async function loadLikedMovies() {
     const response = await fetch("http://127.0.0.1:8000/api/liked");
     const movies = await response.json();
-    showLikedMovies(movies);
-});*/
+
+    likedMoviesDiv.innerHTML = movies.length
+        ? movies.map(m => `
+            <div style="margin-bottom: 20px;">
+                <h3>${m.title}</h3>
+                ${m.poster ? `<img src="${m.poster}" width="150"/>` : ""}
+                <button class="like-button" onclick="toggleLike(${m.id}, '${m.title}', '${m.poster || ''}', this)">
+                ❤️ Like
+                </button>
+            </div>
+        `).join("")
+        : "<p>No liked movies yet ❤️</p>";
+        updateLikeButtons();
+    
+}
+

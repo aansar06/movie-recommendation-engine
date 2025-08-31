@@ -1,15 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
-    <head>
-         <meta charset="UTF-8">
-    </head>
-    <body>
-        <h1>Movie Recommendation Engine</h1>
-        <input type="text" id="search-box" placeholder="Search for a movie...">
-        <button id="search-button">Search</button>
-        <script src="script.js"></script>
-    </body>
+  <head>
+    <meta charset="UTF-8">
+    <style>
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Movie Recommendation Engine</h1>
 
+    <!-- Navigation -->
+    <nav>
+      
+      <button id="liked-tab">❤️ Liked</button>
+      <button id="Recommended-tab">⭐ Recommended</button>
+    </nav>
 
+    <!-- Search Section -->
+    <section id="search-section">
+      <input type="text" id="search-box" placeholder="Search for a movie...">
+      <button id="search-button">Search</button>
+      <div id="results"></div>
+    </section>
+
+    <!-- Liked Movies Section -->
+    <section id="liked-section" class="hidden">
+      <button id="search-tab">🔍 Search</button>
+      <h2>My Liked Movies</h2>
+      <div id="liked-movies"></div>
+    </section>
+
+    <!-- ✅ script goes last so all elements exist -->
+    <script src="script.js"></script>
+  </body>
 </html>
-
