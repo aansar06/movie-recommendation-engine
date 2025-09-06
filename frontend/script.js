@@ -46,7 +46,6 @@ async function toggleLike(id, title, poster, btn) {
         const data = await response.json();
         btn.classList.add("liked");
         btn.textContent = "❤️ Liked";
-        showLikedMovies(data.liked);
     } else {
         // Unlike the movie
         const response = await fetch("http://127.0.0.1:8000/api/unlike", {
@@ -57,7 +56,6 @@ async function toggleLike(id, title, poster, btn) {
         const data = await response.json();
         btn.classList.remove("liked");
         btn.textContent = "❤️ Like";
-        showLikedMovies(data.liked);
     }
 }
 
