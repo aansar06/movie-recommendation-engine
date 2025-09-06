@@ -85,22 +85,36 @@ searchBox.addEventListener("keyup", event => {
 });
 
 // Tabs & sections
-const searchTab = document.getElementById("search-tab");
 const likedTab = document.getElementById("liked-tab");
+const recommendedTab = document.getElementById("Recommended-tab");
+
 const searchSection = document.getElementById("search-section");
 const likedSection = document.getElementById("liked-section");
+const recommendedSection = document.getElementById("recommended-section");
 const likedMoviesDiv = document.getElementById("liked-movies");
 
 // Switch to Search tab
-searchTab.addEventListener("click", () => {
-    searchSection.classList.remove("hidden");
-    likedSection.classList.add("hidden");
+document.querySelectorAll(".search-tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+        searchSection.classList.remove("hidden");
+        likedSection.classList.add("hidden");
+        recommendedSection.classList.add("hidden");
+    });
 });
+
 
 // Switch to Liked tab
 likedTab.addEventListener("click", async () => {
     searchSection.classList.add("hidden");
+    recommendedSection.classList.add("hidden");
     likedSection.classList.remove("hidden");
+    await loadLikedMovies();
+});
+
+recommendedTab.addEventListener("click", async () => {
+    searchSection.classList.add("hidden");
+    likedSection.classList.add("hidden");
+    recommendedSection.classList.remove("hidden");
     await loadLikedMovies();
 });
 
