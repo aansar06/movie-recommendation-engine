@@ -1,0 +1,48 @@
+import { likeMovie, unlikeMovie, getLikedMovies } from "../api";
+import { useEffect, useState } from "react";
+
+export default function MovieCard({ movie }) {
+  const [isLiked, setIsLiked] = useState(false);
+
+  useEffect(() => {
+    loadLikedStatus();
+  }, []);
+
+  const loadLikedStatus = async () => {
+    const liked = await getLikedMovies();
+    setIsLiked(liked.some(m => m.id === movie.id));
+  };
+
+  const toggleLike = async () => {
+    if (isLiked) {
+      await unlikeMovie(movie.id);
+    } else {
+      await likeMovie({
+        id: movie.id,
+        title: movie.title,
+        poster: movie.poster_path
+          ? `https://image.tmdb.org/t/p/w342${movie.poster_path}`
+          : movie.poster || null,
+      });
+    }
+    loadLikedStatus();
+  };
+
+  return (
+    <div style={{ textAlign: "center" }}>
+      {movie.poster_path || movie.poster ? (
+        <img
+          src={`https://image.tmdb.org/t/p/w342${movie.poster_path || movie.poster}`}
+          alt={movie.title}
+          width="180"
+        />
+      ) : (
+        <div style={{ width: "180px", height: "270px", backgroundColor: "#ccc" }} />
+      )}
+      <h4 style={{ fontSize: "14px" }}>{movie.title}</h4>
+      <button onClick={toggleLike}>
+        {isLiked ? "❤️ Unlike" : "❤️ Like"}
+      </button>
+    </div>
+  );
+}
