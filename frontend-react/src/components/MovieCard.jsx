@@ -25,7 +25,7 @@ export default function MovieCard({ movie }) {
           : movie.poster || null,
       });
     }
-    loadLikedStatus();
+    await loadLikedStatus();
   };
 
   return (
@@ -40,8 +40,20 @@ export default function MovieCard({ movie }) {
         <div style={{ width: "180px", height: "270px", backgroundColor: "#ccc" }} />
       )}
       <h4 style={{ fontSize: "14px" }}>{movie.title}</h4>
-      <button onClick={toggleLike}>
-        {isLiked ? "❤️ Unlike" : "❤️ Like"}
+      <button
+        onClick={toggleLike}
+        style={{
+          marginTop: "6px",
+          padding: "4px 12px",
+          borderRadius: "6px",
+          border: "none",
+          cursor: "pointer",
+          backgroundColor: isLiked ? "#3b82f6" : "#e5e7eb",
+          color: isLiked ? "white" : "black",
+          fontWeight: "500",
+        }}
+      >
+        {isLiked ? "❤️ Unlike" : "🤍 Like"}
       </button>
     </div>
   );
