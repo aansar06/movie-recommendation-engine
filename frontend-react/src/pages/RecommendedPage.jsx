@@ -1,30 +1,25 @@
-import { useState, useEffect } from "react";
-import { getRecommendedMovies } from "../api";
+import { useEffect } from "react";
+import { useAppStore } from "../store/AppContext";
 
-export default function Recommended() {
-  const [movies, setMovies] = useState([]);
-  const [loading, setLoading] = useState(true);
+export default function RecommendedPage() {
+  const { recommendedMovies, recommendedLoading, recommendedLoaded, loadRecommended } =
+    useAppStore();
 
   useEffect(() => {
-    loadRecommended();
-  }, []);
-
-  const loadRecommended = async () => {
-    const recommended = await getRecommendedMovies();
-    setMovies(recommended);
-    setLoading(false);
-  };
+    if (!recommendedLoaded) loadRecommended();
+  }, [recommendedLoaded, loadRecommended]);
 
   return (
     <div style={{ padding: "10px" }}>
       <h2 style={{ textAlign: "center", marginBottom: "20px" }}>
-        ⭐ Top {movies.length} Recommended Movies
+        ⭐ Top {recommendedMovies.length} Recommended Movies
       </h2>
 
-      {loading && <p style={{ textAlign: "center" }}>Loading recommendations...</p>}
-      {!loading && movies.length === 0 && (
-        <p style={{ textAlign: "center" }}>No recommended movies yet ⭐</p>
+      {recommendedLoading && (
+        <p style={{ textAlign: "center" }}>Loading recommendations...</p>
       )}
+
+      {!recommendedLoading && !recommendedLoaded && null}
 
       <div
         style={{
@@ -34,7 +29,7 @@ export default function Recommended() {
           justifyContent: "center",
         }}
       >
-        {movies.map((m, index) => (
+        {recommendedMovies.map((m, index) => (
           <div
             key={m.id}
             style={{
@@ -97,6 +92,10 @@ export default function Recommended() {
           </div>
         ))}
       </div>
+
+      {!recommendedLoading && recommendedLoaded && recommendedMovies.length === 0 && (
+        <p style={{ textAlign: "center" }}>No recommended movies yet ⭐</p>
+      )}
     </div>
   );
 }

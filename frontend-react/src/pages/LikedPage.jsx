@@ -1,24 +1,19 @@
-import { unlikeMovie } from "../api";
+import { useAppStore } from "../store/AppContext";
 
-export default function Liked({ likedMovies, refreshLiked, likedLoading }) {
-  const movies = likedMovies;
+export default function LikedPage() {
+  const { likedMovies, likedLoaded, toggleLike } = useAppStore();
 
-  const handleUnlike = async (id) => {
-    await unlikeMovie(id);
-    refreshLiked();
-  };
-
-  if (likedLoading) return <p>Loading...</p>;
+  if (!likedLoaded) return <p>Loading...</p>;
 
   return (
     <div>
-      {movies.length === 0 && <p>No liked movies yet ❤️</p>}
-      {movies.map((m) => (
+      {likedMovies.length === 0 && <p>No liked movies yet ❤️</p>}
+      {likedMovies.map((m) => (
         <div key={m.id} style={{ marginBottom: "20px" }}>
           <h3>{m.title}</h3>
           {m.poster && <img src={m.poster} width="150" alt={m.title} />}
           <button
-            onClick={() => handleUnlike(m.id)}
+            onClick={() => toggleLike(m)}
             style={{ marginLeft: "10px", backgroundColor: "pink" }}
           >
             ❤️ Unlike

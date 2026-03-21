@@ -1,22 +1,8 @@
-import { likeMovie, unlikeMovie } from "../api";
+import { useAppStore } from "../store/AppContext";
 
-export default function MovieCard({ movie, likedMovies, refreshLiked }) {
-  const isLiked = likedMovies ? likedMovies.some((m) => m.id === movie.id) : false;
-
-  const toggleLike = async () => {
-    if (isLiked) {
-      await unlikeMovie(movie.id);
-    } else {
-      await likeMovie({
-        id: movie.id,
-        title: movie.title,
-        poster: movie.poster_path
-          ? `https://image.tmdb.org/t/p/w342${movie.poster_path}`
-          : movie.poster || null,
-      });
-    }
-    await refreshLiked();
-  };
+export default function MovieCard({ movie }) {
+  const { likedIds, toggleLike } = useAppStore();
+  const isLiked = likedIds.has(movie.id);
 
   return (
     <div style={{ textAlign: "center" }}>
@@ -31,7 +17,7 @@ export default function MovieCard({ movie, likedMovies, refreshLiked }) {
       )}
       <h4 style={{ fontSize: "14px" }}>{movie.title}</h4>
       <button
-        onClick={toggleLike}
+        onClick={() => toggleLike(movie)}
         style={{
           marginTop: "6px",
           padding: "4px 12px",
