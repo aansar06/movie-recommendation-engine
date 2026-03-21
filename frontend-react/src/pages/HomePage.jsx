@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import MovieCard from "../components/MovieCard";
 
-export default function HomePage() {
+export default function HomePage({ likedMovies, refreshLiked }) {
   const [movies, setMovies] = useState([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -82,7 +82,7 @@ export default function HomePage() {
         }}
       >
         {movies.map((movie) => (
-          <MovieCard key={movie.id} movie={movie} />
+          <MovieCard key={movie.id} movie={movie} likedMovies={likedMovies} refreshLiked={refreshLiked} />
         ))}
       </div>
 

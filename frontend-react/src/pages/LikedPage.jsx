@@ -1,22 +1,14 @@
-import { useState, useEffect } from "react";
-import { getLikedMovies, unlikeMovie } from "../api";
+import { unlikeMovie } from "../api";
 
-export default function Liked() {
-  const [movies, setMovies] = useState([]);
-
-  useEffect(() => {
-    loadLiked();
-  }, []);
-
-  const loadLiked = async () => {
-    const liked = await getLikedMovies();
-    setMovies(liked);
-  };
+export default function Liked({ likedMovies, refreshLiked, likedLoading }) {
+  const movies = likedMovies;
 
   const handleUnlike = async (id) => {
     await unlikeMovie(id);
-    loadLiked();
+    refreshLiked();
   };
+
+  if (likedLoading) return <p>Loading...</p>;
 
   return (
     <div>

@@ -3,6 +3,7 @@ import { getRecommendedMovies } from "../api";
 
 export default function Recommended() {
   const [movies, setMovies] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadRecommended();
@@ -11,6 +12,7 @@ export default function Recommended() {
   const loadRecommended = async () => {
     const recommended = await getRecommendedMovies();
     setMovies(recommended);
+    setLoading(false);
   };
 
   return (
@@ -19,7 +21,8 @@ export default function Recommended() {
         ⭐ Top {movies.length} Recommended Movies
       </h2>
 
-      {movies.length === 0 && (
+      {loading && <p style={{ textAlign: "center" }}>Loading recommendations...</p>}
+      {!loading && movies.length === 0 && (
         <p style={{ textAlign: "center" }}>No recommended movies yet ⭐</p>
       )}
 

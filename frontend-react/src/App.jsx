@@ -1,10 +1,22 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import HomePage from "./pages/HomePage";
 import LikedPage from "./pages/LikedPage";
 import RecommendedPage from "./pages/RecommendedPage";
+import { getLikedMovies } from "./api";
 
 export default function App() {
   const [tab, setTab] = useState("home");
+  const [likedMovies, setLikedMovies] = useState([]);
+  const [likedLoading, setLikedLoading] = useState(true);
+
+  const refreshLiked = async () => {
+    const liked = await getLikedMovies();
+    setLikedMovies(liked);
+  };
+
+  useEffect(() => {
+    refreshLiked().finally(() => setLikedLoading(false));
+  }, []);
 
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col items-center">
@@ -50,8 +62,8 @@ export default function App() {
 
       {/* Page Content */}
       <main className="w-full max-w-6xl p-6">
-        {tab === "home" && <HomePage />}
-        {tab === "liked" && <LikedPage />}
+        {tab === "home" && <HomePage likedMovies={likedMovies} refreshLiked={refreshLiked} likedLoading={likedLoading} />}
+        {tab === "liked" && <LikedPage likedMovies={likedMovies} refreshLiked={refreshLiked} likedLoading={likedLoading} />}
         {tab === "recommended" && <RecommendedPage />}
       </main>
     </div>

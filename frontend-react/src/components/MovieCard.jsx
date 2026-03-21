@@ -1,17 +1,7 @@
-import { likeMovie, unlikeMovie, getLikedMovies } from "../api";
-import { useEffect, useState } from "react";
+import { likeMovie, unlikeMovie } from "../api";
 
-export default function MovieCard({ movie }) {
-  const [isLiked, setIsLiked] = useState(false);
-
-  useEffect(() => {
-    loadLikedStatus();
-  }, []);
-
-  const loadLikedStatus = async () => {
-    const liked = await getLikedMovies();
-    setIsLiked(liked.some(m => m.id === movie.id));
-  };
+export default function MovieCard({ movie, likedMovies, refreshLiked }) {
+  const isLiked = likedMovies ? likedMovies.some((m) => m.id === movie.id) : false;
 
   const toggleLike = async () => {
     if (isLiked) {
@@ -25,7 +15,7 @@ export default function MovieCard({ movie }) {
           : movie.poster || null,
       });
     }
-    await loadLikedStatus();
+    await refreshLiked();
   };
 
   return (
