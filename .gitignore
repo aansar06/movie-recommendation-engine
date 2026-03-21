@@ -6,3 +6,12 @@
 backend/.env
 frontend-react/.env
 
+# Python
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Node
+node_modules/
+
