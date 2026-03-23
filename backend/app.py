@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import Session, relationship, sessionmaker
+from sqlalchemy.pool import NullPool
 
 try:
     from sqlalchemy.dialects.postgresql import JSONB
@@ -72,7 +73,8 @@ app.add_middleware(
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if USING_SQLITE else {},
-    pool_pre_ping=True,
+    poolclass=None if USING_SQLITE else NullPool,
+    pool_pre_ping=USING_SQLITE,  # NullPool has no pool to ping
 )
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 Base = declarative_base()
@@ -157,6 +159,7 @@ tfidf_matrix = None
 movies_df = pd.DataFrame()
 movie_id_to_idx = {}
 vector_version = 0
+vectors_dirty = False  # set True on like/unlike; triggers lazy rebuild on /api/recommended
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -365,7 +368,8 @@ async def like_movie(
     except IntegrityError:
         db.rollback()
 
-    refresh_vectors(db)
+    global vectors_dirty
+    vectors_dirty = True
 
     liked_movies = (
         db.query(Movie)
@@ -401,6 +405,8 @@ async def unlike_movie(
     if like:
         db.delete(like)
         db.commit()
+        global vectors_dirty
+        vectors_dirty = True
 
     liked_movies = (
         db.query(Movie)
@@ -447,6 +453,10 @@ async def get_recommended_movies(
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
 ):
+    global vectors_dirty
+    if vectors_dirty or tfidf_matrix is None:
+        refresh_vectors(db)
+        vectors_dirty = False
     return get_recommendations(db, session_id)
 
 
