@@ -29,9 +29,10 @@ from sqlalchemy.orm import Session, relationship, sessionmaker
 from sqlalchemy.pool import NullPool
 
 try:
-    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 except Exception:  # pragma: no cover - fallback for SQLite
     from sqlalchemy import JSON as JSONB
+    pg_insert = None
 
 # ---------------------------------------------------------------------------
 # Environment & configuration
@@ -394,12 +395,11 @@ def compute_and_store_recommendations(user_id: str) -> None:
             l.movie_id for l in db.query(Like).filter(Like.user_id == user_id).all()
         ]
 
-        # Always clear the existing row first so stale data is never served
-        db.query(UserRecommendation).filter(UserRecommendation.user_id == user_id).delete()
-        db.commit()
-
         if not liked_ids:
-            return  # nothing to recommend; row cleared above is correct
+            # User has no likes — clear any existing precomputed row and stop.
+            db.query(UserRecommendation).filter(UserRecommendation.user_id == user_id).delete()
+            db.commit()
+            return
 
         # Movies liked but not yet vectorized (added via TMDB after last global refresh)
         # are skipped gracefully — recommendations still computed from the rest.
@@ -432,14 +432,38 @@ def compute_and_store_recommendations(user_id: str) -> None:
             if len(results) >= 10:
                 break
 
-        db.merge(
-            UserRecommendation(
+        if pg_insert is not None:
+            # Postgres: single atomic INSERT ... ON CONFLICT DO UPDATE.
+            # Eliminates the race window — concurrent tasks serialize at the DB level.
+            stmt = pg_insert(UserRecommendation).values(
                 user_id=user_id,
                 recommendations=results,
                 computed_at=datetime.utcnow(),
                 vector_version=vector_version,
             )
-        )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id"],
+                set_={
+                    "recommendations": stmt.excluded.recommendations,
+                    "computed_at": stmt.excluded.computed_at,
+                    "vector_version": stmt.excluded.vector_version,
+                },
+            )
+            db.execute(stmt)
+        else:
+            # SQLite (local dev): single-process, no true parallelism — ORM path is safe.
+            existing = db.get(UserRecommendation, user_id)
+            if existing is None:
+                db.add(UserRecommendation(
+                    user_id=user_id,
+                    recommendations=results,
+                    computed_at=datetime.utcnow(),
+                    vector_version=vector_version,
+                ))
+            else:
+                existing.recommendations = results
+                existing.computed_at = datetime.utcnow()
+                existing.vector_version = vector_version
         db.commit()
     finally:
         db.close()
