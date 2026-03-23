@@ -8,8 +8,9 @@ import numpy as np
 import pandas as pd
 import requests
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, Query, Request, Response
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from scipy.sparse import csr_matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
 from sqlalchemy import (
@@ -123,6 +124,15 @@ class Like(Base):
     movie = relationship("Movie")
 
 
+class UserRecommendation(Base):
+    """Precomputed per-user recommendation list. Written by background task, read by /api/recommended."""
+    __tablename__ = "user_recommendations"
+    user_id = Column(String, ForeignKey("user_sessions.id", ondelete="CASCADE"), primary_key=True)
+    recommendations = Column(JSONB, nullable=False)  # [{id, title, poster}, ...]
+    computed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    vector_version = Column(Integer, nullable=False, default=0)
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -151,7 +161,7 @@ def get_or_create_session_id(
 
 
 # ---------------------------------------------------------------------------
-# Recommendation model cache
+# In-memory vector cache (performance cache — DB is source of truth)
 # ---------------------------------------------------------------------------
 
 vectorizer = TfidfVectorizer(stop_words="english")
@@ -159,7 +169,6 @@ tfidf_matrix = None
 movies_df = pd.DataFrame()
 movie_id_to_idx = {}
 vector_version = 0
-vectors_dirty = False  # set True on like/unlike; triggers lazy rebuild on /api/recommended
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -210,8 +219,12 @@ def seed_movies_if_empty(db: Session):
         db.commit()
 
 
-def refresh_vectors(db: Session):
-    """Recompute TF-IDF vectors from DB and upsert movie_vectors rows."""
+def refresh_global_vectors(db: Session):
+    """Recompute TF-IDF vectors from all movies and persist to movie_vectors.
+
+    This is a global, infrequent operation — run at cold startup (empty DB)
+    or when the movie catalog grows. NOT called on individual likes.
+    """
     global tfidf_matrix, movies_df, movie_id_to_idx, vectorizer, vector_version
 
     movies = db.query(Movie).all()
@@ -259,7 +272,70 @@ def refresh_vectors(db: Session):
         db.commit()
 
 
-def get_recommendations(db: Session, session_id: str, top_n: int = 10) -> List[dict]:
+def load_vectors_into_cache(db: Session):
+    """Load persisted TF-IDF vectors from movie_vectors into memory.
+
+    On a warm restart (movie_vectors already populated) this avoids
+    recomputing TF-IDF from scratch. On a cold start (empty table) it
+    falls back to refresh_global_vectors which builds and persists them.
+    """
+    global tfidf_matrix, movies_df, movie_id_to_idx, vector_version
+
+    stored_vectors = db.query(MovieVector).all()
+    if not stored_vectors:
+        # Cold start — build vectors from scratch, which also populates movie_vectors
+        refresh_global_vectors(db)
+        return
+
+    movies = db.query(Movie).all()
+    if not movies:
+        return
+
+    movies_df = pd.DataFrame(
+        [
+            {
+                "movie_id": m.id,
+                "tmdb_id": m.tmdb_id,
+                "title": m.title,
+                "poster_path": m.poster_path,
+            }
+            for m in movies
+        ]
+    )
+
+    vector_map = {v.movie_id: v for v in stored_vectors}
+    vector_dim = stored_vectors[0].vector_dim
+
+    # Reconstruct the full sparse CSR matrix from stored indices/data
+    all_indices: list = []
+    all_data: list = []
+    indptr = [0]
+
+    for _, row in movies_df.iterrows():
+        mv = vector_map.get(row["movie_id"])
+        if mv and mv.indices is not None and mv.data is not None:
+            all_indices.extend(mv.indices)
+            all_data.extend(mv.data)
+        indptr.append(len(all_indices))
+
+    tfidf_matrix = csr_matrix(
+        (
+            np.array(all_data, dtype=np.float64),
+            np.array(all_indices, dtype=np.int32),
+            np.array(indptr, dtype=np.int32),
+        ),
+        shape=(len(movies_df), vector_dim),
+    )
+    movie_id_to_idx = {row.movie_id: idx for idx, row in movies_df.iterrows()}
+    vector_version = max(v.vector_version for v in stored_vectors)
+
+
+def get_recommendations_live(db: Session, session_id: str, top_n: int = 10) -> List[dict]:
+    """Compute recommendations synchronously from the in-memory matrix.
+
+    This is the fallback path used by /api/recommended when no precomputed
+    row exists yet (e.g. immediately after the very first like).
+    """
     if tfidf_matrix is None or tfidf_matrix.shape[0] == 0:
         return []
 
@@ -303,12 +379,78 @@ def get_recommendations(db: Session, session_id: str, top_n: int = 10) -> List[d
     return recommendations
 
 
+def compute_and_store_recommendations(user_id: str) -> None:
+    """Background task: compute top-10 recommendations for a user and persist them.
+
+    Runs in a thread pool after the HTTP response is sent — never blocks a request.
+    Opens its own DB session since the request session is closed by this point.
+    """
+    db = SessionLocal()
+    try:
+        if tfidf_matrix is None or tfidf_matrix.shape[0] == 0:
+            return
+
+        liked_ids = [
+            l.movie_id for l in db.query(Like).filter(Like.user_id == user_id).all()
+        ]
+
+        # Always clear the existing row first so stale data is never served
+        db.query(UserRecommendation).filter(UserRecommendation.user_id == user_id).delete()
+        db.commit()
+
+        if not liked_ids:
+            return  # nothing to recommend; row cleared above is correct
+
+        # Movies liked but not yet vectorized (added via TMDB after last global refresh)
+        # are skipped gracefully — recommendations still computed from the rest.
+        liked_indices = [
+            movie_id_to_idx[mid] for mid in liked_ids if mid in movie_id_to_idx
+        ]
+        if not liked_indices:
+            return
+
+        sim_scores = linear_kernel(tfidf_matrix[liked_indices], tfidf_matrix)
+        avg_scores = np.asarray(sim_scores.mean(axis=0)).ravel()
+        ranked_indices = np.argsort(-avg_scores)
+
+        liked_set = set(liked_ids)
+        results = []
+        for idx in ranked_indices:
+            movie_id = int(movies_df.iloc[idx]["movie_id"])
+            if movie_id in liked_set:
+                continue
+            row = movies_df.iloc[idx]
+            results.append(
+                {
+                    "id": int(row["tmdb_id"]),
+                    "title": row["title"],
+                    "poster": TMDB_IMAGE_BASE + row["poster_path"]
+                    if row["poster_path"]
+                    else None,
+                }
+            )
+            if len(results) >= 10:
+                break
+
+        db.merge(
+            UserRecommendation(
+                user_id=user_id,
+                recommendations=results,
+                computed_at=datetime.utcnow(),
+                vector_version=vector_version,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         seed_movies_if_empty(db)
-        refresh_vectors(db)
+        load_vectors_into_cache(db)
 
 
 @app.get("/api/search")
@@ -328,6 +470,7 @@ async def search_movies(query: str = Query(..., min_length=1)):
 @app.post("/api/like")
 async def like_movie(
     movie: dict = Body(...),
+    background_tasks: BackgroundTasks,
     response: Response = None,
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
@@ -368,8 +511,8 @@ async def like_movie(
     except IntegrityError:
         db.rollback()
 
-    global vectors_dirty
-    vectors_dirty = True
+    # Recompute this user's recommendations after the response is sent
+    background_tasks.add_task(compute_and_store_recommendations, session_id)
 
     liked_movies = (
         db.query(Movie)
@@ -393,6 +536,7 @@ async def like_movie(
 @app.post("/api/unlike")
 async def unlike_movie(
     movie: dict = Body(...),
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
 ):
@@ -405,8 +549,8 @@ async def unlike_movie(
     if like:
         db.delete(like)
         db.commit()
-        global vectors_dirty
-        vectors_dirty = True
+        # Recompute this user's recommendations after the response is sent
+        background_tasks.add_task(compute_and_store_recommendations, session_id)
 
     liked_movies = (
         db.query(Movie)
@@ -453,11 +597,14 @@ async def get_recommended_movies(
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
 ):
-    global vectors_dirty
-    if vectors_dirty or tfidf_matrix is None:
-        refresh_vectors(db)
-        vectors_dirty = False
-    return get_recommendations(db, session_id)
+    # Fast path: return precomputed results (written by background task after each like/unlike)
+    rec = db.get(UserRecommendation, session_id)
+    if rec is not None:
+        return rec.recommendations
+
+    # Fallback: no precomputed row yet (first visit, or background task still running)
+    # Compute synchronously so the user always gets a response.
+    return get_recommendations_live(db, session_id)
 
 
 @app.get("/api/popular")
