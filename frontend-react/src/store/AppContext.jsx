@@ -101,7 +101,29 @@ export function AppProvider({ children }) {
   const loadRecommended = useCallback(async () => {
     setRecommendedLoading(true);
     const movies = await getRecommendedMovies();
-    setRecommendedMovies(movies);
+
+    // Enrich movies that have no poster stored in the DB
+    const enriched = await Promise.all(
+      movies.map(async (m) => {
+        if (m.poster) return m;
+        try {
+          const res = await fetch(
+            `https://api.themoviedb.org/3/movie/${m.id}?api_key=${TMDB_API_KEY}`
+          );
+          const data = await res.json();
+          return {
+            ...m,
+            poster: data.poster_path
+              ? `${TMDB_IMAGE_BASE}${data.poster_path}`
+              : null,
+          };
+        } catch {
+          return m; // leave poster null on failure, don't break the whole list
+        }
+      })
+    );
+
+    setRecommendedMovies(enriched);
     setRecommendedLoaded(true);
     setRecommendedLoading(false);
   }, []);
