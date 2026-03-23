@@ -469,8 +469,8 @@ async def search_movies(query: str = Query(..., min_length=1)):
 
 @app.post("/api/like")
 async def like_movie(
-    movie: dict = Body(...),
     background_tasks: BackgroundTasks,
+    movie: dict = Body(...),
     response: Response = None,
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
@@ -535,8 +535,8 @@ async def like_movie(
 
 @app.post("/api/unlike")
 async def unlike_movie(
-    movie: dict = Body(...),
     background_tasks: BackgroundTasks,
+    movie: dict = Body(...),
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
 ):
