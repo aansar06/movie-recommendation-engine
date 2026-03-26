@@ -45,7 +45,7 @@ export default function App() {
                   : "bg-gray-200 hover:bg-gray-300"
               }`}
             >
-              ⭐ Recommended
+              ⭐ Generate Recommendations
             </button>
           </nav>
         </header>
