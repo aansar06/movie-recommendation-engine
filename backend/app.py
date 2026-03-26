@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -460,7 +460,7 @@ def compute_and_store_recommendations(user_id: str) -> None:
             stmt = pg_insert(UserRecommendation).values(
                 user_id=user_id,
                 recommendations=results,
-                computed_at=datetime.utcnow(),
+                computed_at=datetime.now(timezone.utc),
                 vector_version=vector_version,
             )
             stmt = stmt.on_conflict_do_update(
@@ -479,12 +479,12 @@ def compute_and_store_recommendations(user_id: str) -> None:
                 db.add(UserRecommendation(
                     user_id=user_id,
                     recommendations=results,
-                    computed_at=datetime.utcnow(),
+                    computed_at=datetime.now(timezone.utc),
                     vector_version=vector_version,
                 ))
             else:
                 existing.recommendations = results
-                existing.computed_at = datetime.utcnow()
+                existing.computed_at = datetime.now(timezone.utc)
                 existing.vector_version = vector_version
         db.commit()
     finally:
@@ -517,7 +517,6 @@ async def search_movies(query: str = Query(..., min_length=1)):
 async def like_movie(
     background_tasks: BackgroundTasks,
     movie: dict = Body(...),
-    response: Response = None,
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
 ):
