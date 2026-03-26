@@ -354,12 +354,23 @@ def get_recommendations_live(db: Session, session_id: str, top_n: int = 10) -> L
     if not liked_indices:
         return []
 
-    sim_scores = linear_kernel(tfidf_matrix[liked_indices], tfidf_matrix)
-    avg_scores = np.asarray(sim_scores.mean(axis=0)).ravel()
+    # Build a single user profile vector (centroid of liked-movie TF-IDF vectors).
+    # Algebraically equivalent to averaging per-movie scores: mean_i(dot(v_i, q)) = dot(mean(v_i), q)
+    profile = np.asarray(tfidf_matrix[liked_indices].mean(axis=0))  # (1, n_features) dense
+    avg_scores = linear_kernel(profile, tfidf_matrix).ravel()       # (n_movies,) — one dot product
 
-    ranked_indices = np.argsort(-avg_scores)
-    recommendations = []
+    # Top-k via O(n) partition + O(k log k) sort of candidates only.
+    # Buffer by n_liked so liked-movie exclusions don't exhaust candidates.
     liked_set = set(liked_ids)
+    n = len(avg_scores)
+    k = min(top_n + len(liked_indices), n)
+    if k >= n:
+        ranked_indices = np.argsort(-avg_scores)
+    else:
+        top_k = np.argpartition(-avg_scores, k - 1)[:k]
+        ranked_indices = top_k[np.argsort(-avg_scores[top_k])]
+
+    recommendations = []
 
     for idx in ranked_indices:
         movie_id = movies_df.iloc[idx]["movie_id"]
@@ -409,11 +420,22 @@ def compute_and_store_recommendations(user_id: str) -> None:
         if not liked_indices:
             return
 
-        sim_scores = linear_kernel(tfidf_matrix[liked_indices], tfidf_matrix)
-        avg_scores = np.asarray(sim_scores.mean(axis=0)).ravel()
-        ranked_indices = np.argsort(-avg_scores)
+        # Build a single user profile vector (centroid of liked-movie TF-IDF vectors).
+        # Algebraically equivalent to averaging per-movie scores: mean_i(dot(v_i, q)) = dot(mean(v_i), q)
+        profile = np.asarray(tfidf_matrix[liked_indices].mean(axis=0))  # (1, n_features) dense
+        avg_scores = linear_kernel(profile, tfidf_matrix).ravel()       # (n_movies,) — one dot product
 
+        # Top-k via O(n) partition + O(k log k) sort of candidates only.
+        # Buffer by n_liked so liked-movie exclusions don't exhaust candidates.
         liked_set = set(liked_ids)
+        n = len(avg_scores)
+        k = min(10 + len(liked_indices), n)
+        if k >= n:
+            ranked_indices = np.argsort(-avg_scores)
+        else:
+            top_k = np.argpartition(-avg_scores, k - 1)[:k]
+            ranked_indices = top_k[np.argsort(-avg_scores[top_k])]
+
         results = []
         for idx in ranked_indices:
             movie_id = int(movies_df.iloc[idx]["movie_id"])
