@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { getLikedMovies, likeMovie, unlikeMovie, getRecommendedMovies } from "../api";
 
 const TMDB_API_KEY = import.meta.env.VITE_TMDB_API_KEY;
@@ -24,6 +24,9 @@ export function AppProvider({ children }) {
   const [recommendedMovies, setRecommendedMovies] = useState([]);
   const [recommendedLoading, setRecommendedLoading] = useState(false);
   const [recommendedLoaded, setRecommendedLoaded] = useState(false);
+  const [recommendedProgress, setRecommendedProgress] = useState(0);
+  const [recommendedProgressMessage, setRecommendedProgressMessage] = useState("");
+  const esRef = useRef(null);
 
   // Fetch liked once on app start
   useEffect(() => {
@@ -97,35 +100,77 @@ export function AppProvider({ children }) {
   }, []);
 
   // ── loadRecommended ────────────────────────────────────────────────────
-  // Stable reference — callers check recommendedLoaded before calling.
-  const loadRecommended = useCallback(async () => {
+  // Opens an SSE stream to /api/recommended/stream and updates progress state
+  // as events arrive. Closes the stream when progress reaches 100% or -1.
+  const loadRecommended = useCallback(() => {
+    // Guard: if a stream is already open, ignore duplicate calls (e.g. React StrictMode).
+    // Tab unmount closes the stream via the cleanup effect, so re-mounts always start fresh.
+    if (esRef.current) return;
+
     setRecommendedLoading(true);
-    const movies = await getRecommendedMovies();
+    setRecommendedProgress(0);
+    setRecommendedProgressMessage("Connecting...");
 
-    // Enrich movies that have no poster stored in the DB
-    const enriched = await Promise.all(
-      movies.map(async (m) => {
-        if (m.poster) return m;
-        try {
-          const res = await fetch(
-            `https://api.themoviedb.org/3/movie/${m.id}?api_key=${TMDB_API_KEY}`
-          );
-          const data = await res.json();
-          return {
-            ...m,
-            poster: data.poster_path
-              ? `${TMDB_IMAGE_BASE}${data.poster_path}`
-              : null,
-          };
-        } catch {
-          return m; // leave poster null on failure, don't break the whole list
-        }
-      })
+    const API_HOST = window.location.hostname || "localhost";
+    const es = new EventSource(
+      `http://${API_HOST}:8000/api/recommended/stream`,
+      { withCredentials: true }
     );
+    esRef.current = es;
 
-    setRecommendedMovies(enriched);
-    setRecommendedLoaded(true);
-    setRecommendedLoading(false);
+    es.onmessage = async (event) => {
+      const data = JSON.parse(event.data);
+      setRecommendedProgress(data.progress);
+      setRecommendedProgressMessage(data.message ?? "");
+
+      if (data.progress === 100 || data.progress === -1) {
+        es.close();
+        esRef.current = null;
+
+        const movies = data.movies ?? [];
+        // Enrich movies that have no poster stored in the DB (same logic as before)
+        const enriched = await Promise.all(
+          movies.map(async (m) => {
+            if (m.poster) return m;
+            try {
+              const res = await fetch(
+                `https://api.themoviedb.org/3/movie/${m.id}?api_key=${TMDB_API_KEY}`
+              );
+              const tmdbData = await res.json();
+              return {
+                ...m,
+                poster: tmdbData.poster_path
+                  ? `${TMDB_IMAGE_BASE}${tmdbData.poster_path}`
+                  : null,
+              };
+            } catch {
+              return m;
+            }
+          })
+        );
+
+        setRecommendedMovies(enriched);
+        setRecommendedLoaded(true);
+        setRecommendedLoading(false);
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      esRef.current = null;
+      setRecommendedLoading(false);
+      setRecommendedProgressMessage("Failed to load recommendations.");
+    };
+  }, []);
+
+  // Close any open SSE stream if the provider unmounts
+  useEffect(() => {
+    return () => {
+      if (esRef.current) {
+        esRef.current.close();
+        esRef.current = null;
+      }
+    };
   }, []);
 
   return (
@@ -149,6 +194,8 @@ export function AppProvider({ children }) {
         recommendedLoading,
         recommendedLoaded,
         loadRecommended,
+        recommendedProgress,
+        recommendedProgressMessage,
       }}
     >
       {children}

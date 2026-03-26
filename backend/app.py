@@ -8,8 +8,11 @@ import numpy as np
 import pandas as pd
 import requests
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, Query, Request, Response
+import asyncio
+import json
+from fastapi import Body, Depends, FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from scipy.sparse import csr_matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
@@ -391,6 +394,85 @@ def get_recommendations_live(db: Session, session_id: str, top_n: int = 10) -> L
     return recommendations
 
 
+@app.get("/api/recommended/stream")
+async def stream_recommendations(
+    db: Session = Depends(get_db),
+    session_id: str = Depends(get_or_create_session_id),
+):
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps({'progress': 5, 'message': 'Starting...'})}\n\n"
+            await asyncio.sleep(0.06)
+
+            if tfidf_matrix is None or tfidf_matrix.shape[0] == 0:
+                yield f"data: {json.dumps({'progress': 100, 'message': 'No movie data available.', 'movies': []})}\n\n"
+                return
+
+            yield f"data: {json.dumps({'progress': 15, 'message': 'Fetching your liked movies...'})}\n\n"
+            await asyncio.sleep(0.06)
+            liked_ids = [l.movie_id for l in db.query(Like).filter(Like.user_id == session_id).all()]
+
+            if not liked_ids:
+                yield f"data: {json.dumps({'progress': 100, 'message': 'Like some movies to get recommendations!', 'movies': []})}\n\n"
+                return
+
+            yield f"data: {json.dumps({'progress': 30, 'message': 'Building your taste profile...'})}\n\n"
+            await asyncio.sleep(0.08)
+            liked_indices = [movie_id_to_idx[mid] for mid in liked_ids if mid in movie_id_to_idx]
+
+            if not liked_indices:
+                yield f"data: {json.dumps({'progress': 100, 'message': 'No vectorized movies found.', 'movies': []})}\n\n"
+                return
+
+            profile = np.asarray(tfidf_matrix[liked_indices].mean(axis=0))
+
+            yield f"data: {json.dumps({'progress': 55, 'message': 'Scoring all movies...'})}\n\n"
+            await asyncio.sleep(0.08)
+            avg_scores = linear_kernel(profile, tfidf_matrix).ravel()
+
+            yield f"data: {json.dumps({'progress': 75, 'message': 'Ranking recommendations...'})}\n\n"
+            await asyncio.sleep(0.07)
+            liked_set = set(liked_ids)
+            n = len(avg_scores)
+            k = min(10 + len(liked_indices), n)
+            if k >= n:
+                ranked_indices = np.argsort(-avg_scores)
+            else:
+                top_k = np.argpartition(-avg_scores, k - 1)[:k]
+                ranked_indices = top_k[np.argsort(-avg_scores[top_k])]
+
+            yield f"data: {json.dumps({'progress': 90, 'message': 'Assembling results...'})}\n\n"
+            await asyncio.sleep(0.07)
+            results = []
+            for idx in ranked_indices:
+                movie_id = int(movies_df.iloc[idx]["movie_id"])
+                if movie_id in liked_set:
+                    continue
+                row = movies_df.iloc[idx]
+                results.append({
+                    "id": int(row["tmdb_id"]),
+                    "title": row["title"],
+                    "poster": TMDB_IMAGE_BASE + row["poster_path"] if row["poster_path"] else None,
+                })
+                if len(results) >= 10:
+                    break
+
+            yield f"data: {json.dumps({'progress': 100, 'message': 'Done!', 'movies': results})}\n\n"
+
+        except Exception as e:
+            yield f"data: {json.dumps({'progress': -1, 'message': f'Error: {str(e)}', 'movies': []})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 def compute_and_store_recommendations(user_id: str) -> None:
     """Background task: compute top-10 recommendations for a user and persist them.
 
@@ -515,7 +597,6 @@ async def search_movies(query: str = Query(..., min_length=1)):
 
 @app.post("/api/like")
 async def like_movie(
-    background_tasks: BackgroundTasks,
     movie: dict = Body(...),
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
@@ -556,9 +637,6 @@ async def like_movie(
     except IntegrityError:
         db.rollback()
 
-    # Recompute this user's recommendations after the response is sent
-    background_tasks.add_task(compute_and_store_recommendations, session_id)
-
     liked_movies = (
         db.query(Movie)
         .join(Like, Like.movie_id == Movie.id)
@@ -580,7 +658,6 @@ async def like_movie(
 
 @app.post("/api/unlike")
 async def unlike_movie(
-    background_tasks: BackgroundTasks,
     movie: dict = Body(...),
     db: Session = Depends(get_db),
     session_id: str = Depends(get_or_create_session_id),
@@ -594,8 +671,6 @@ async def unlike_movie(
     if like:
         db.delete(like)
         db.commit()
-        # Recompute this user's recommendations after the response is sent
-        background_tasks.add_task(compute_and_store_recommendations, session_id)
 
     liked_movies = (
         db.query(Movie)

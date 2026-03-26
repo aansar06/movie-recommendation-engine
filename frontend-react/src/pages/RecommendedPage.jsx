@@ -2,8 +2,14 @@ import { useEffect } from "react";
 import { useAppStore } from "../store/AppContext";
 
 export default function RecommendedPage() {
-  const { recommendedMovies, recommendedLoading, recommendedLoaded, loadRecommended } =
-    useAppStore();
+  const {
+    recommendedMovies,
+    recommendedLoading,
+    recommendedLoaded,
+    loadRecommended,
+    recommendedProgress,
+    recommendedProgressMessage,
+  } = useAppStore();
 
   useEffect(() => {
     if (!recommendedLoaded) loadRecommended();
@@ -16,7 +22,30 @@ export default function RecommendedPage() {
       </h2>
 
       {recommendedLoading && (
-        <p style={{ textAlign: "center" }}>Loading recommendations...</p>
+        <div style={{ width: "100%", maxWidth: "500px", margin: "0 auto 24px" }}>
+          <p style={{ textAlign: "center", marginBottom: "8px", fontWeight: "500" }}>
+            {recommendedProgressMessage} ({recommendedProgress}%)
+          </p>
+          <div
+            style={{
+              width: "100%",
+              height: "12px",
+              backgroundColor: "#e5e7eb",
+              borderRadius: "9999px",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${recommendedProgress}%`,
+                height: "100%",
+                backgroundColor: "#3b82f6",
+                borderRadius: "9999px",
+                transition: "width 0.3s ease",
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {!recommendedLoading && !recommendedLoaded && null}
